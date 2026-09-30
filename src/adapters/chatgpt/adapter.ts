@@ -266,16 +266,77 @@ export class ChatGptAdapter implements WebChatProvider {
     attachments: readonly MediaAttachment[] | undefined,
   ): Promise<void> {
     if (attachments === undefined || attachments.length === 0) return;
-    const fileInput = page.locator(UI_SELECTORS.fileInput[0]).first();
-    if ((await fileInput.count()) === 0)
-      throw new AppError('ui_changed', 'The ChatGPT file input is unavailable.');
-    await fileInput.setInputFiles(
-      attachments.map((attachment) => ({
-        name: attachment.filename,
-        mimeType: attachment.mimeType,
-        buffer: attachment.data,
-      })),
-    );
+    // Wait for the composer's own input rather than taking whichever file input exists first.
+    // The page carries five `input[type="file"]` elements and all five are `multiple`, so a
+    // fallback that fires before the composer has hydrated picks one nothing is listening to:
+    // the files are set, no attachment ever appears, and the upload wait below times out. Only
+    // after the id has had its chance is a looser selector allowed.
+    let fileInput = undefined as ReturnType<Page['locator']> | undefined;
+    const idDeadline = Date.now() + 15_000;
+    const inputDeadline = Date.now() + 25_000;
+    for (;;) {
+      const selectors =
+        Date.now() < idDeadline ? UI_SELECTORS.fileInput.slice(0, 1) : UI_SELECTORS.fileInput;
+      for (const selector of selectors) {
+        const candidate = page.locator(selector).first();
+        if ((await candidate.count()) > 0) {
+          fileInput = candidate;
+          break;
+        }
+      }
+      if (fileInput !== undefined) break;
+      if (Date.now() > inputDeadline)
+        throw new AppError('ui_changed', 'The ChatGPT file input is unavailable.');
+      await page.waitForTimeout(500);
+    }
+    // `#upload-files` is in the DOM before React has wired the composer: files set in that window are
+    // swallowed with no chip and no upload. Probed live: before hydration the composer's buttons are
+    // just "Add files and more" / "Send prompt"; the dictation/voice buttons arrive with hydration,
+    // and a file set after that shows its chip within 1.5 s. So wait for them (bounded — a UI without
+    // them still gets its attempt).
+    await page
+      .locator('button[aria-label*="dictation" i], button[aria-label*="Voice" i]')
+      .first()
+      .waitFor({ state: 'attached', timeout: 20_000 })
+      .catch(() => undefined);
+
+    const files = attachments.map((attachment) => ({
+      name: attachment.filename,
+      mimeType: attachment.mimeType,
+      buffer: attachment.data,
+    }));
+    const chips = () => page.locator('form button[aria-label^="Remove file"]').count();
+    // Uploaded, not just previewed: the preview <img> starts as a blob: URL and switches to the
+    // server copy (backend-api/estuary) once the upload has landed. Counting chips or any <img>
+    // passes on the preview and lets the turn go out without the images.
+    const uploaded = () =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll('form img')].filter(
+            (i) => (i as HTMLImageElement).src && !(i as HTMLImageElement).src.startsWith('blob:'),
+          ).length,
+      );
+    const before = await uploaded();
+
+    await fileInput.setInputFiles(files);
+    const chipDeadline = Date.now() + 8_000;
+    while ((await chips()) === 0 && Date.now() < chipDeadline) await page.waitForTimeout(500);
+    if ((await chips()) === 0) {
+      // still swallowed (hydration finished late): one more set is enough in practice
+      await page.waitForTimeout(2_000);
+      await fileInput.setInputFiles(files);
+    }
+
+    const deadline = Date.now() + 90_000;
+    for (;;) {
+      if ((await uploaded()) >= before + attachments.length) return;
+      if (Date.now() > deadline)
+        throw new AppError(
+          'ui_changed',
+          'Reference images did not finish uploading before the send deadline.',
+        );
+      await page.waitForTimeout(500);
+    }
   }
 
   async generateImage(request: GenerateImageRequest): Promise<GenerateImageResult> {
@@ -822,6 +883,23 @@ export class ChatGptAdapter implements WebChatProvider {
         'ChatGPT displayed an image with unsupported intrinsic dimensions.',
       );
     }
+
+    // The file itself, re-encoded to PNG in the page: no layout can overlap it. A screenshot of the
+    // lifted element came back with ChatGPT's left chrome painted over the first 276 px (2026-09-30).
+    const direct = await image
+      .evaluate(async (element) => {
+        const response = await fetch((element as HTMLImageElement).currentSrc, { credentials: 'include' });
+        if (!response.ok) return null;
+        const bitmap = await createImageBitmap(await response.blob());
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+        const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(binary);
+      })
+      .catch(() => null);
+    if (direct) return validateIntrinsicPng(Buffer.from(direct, 'base64'), dimensions, this.config.mediaLimitBytes);
 
     // Enlarging the element in place is not enough on its own: an ancestor still clips it, so
     // an element screenshot captures whatever the page renders across that box — the chat
