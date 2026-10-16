@@ -266,6 +266,29 @@ describe('Fastify API contract', () => {
     await app.close();
   });
 
+  it('returns n images, one browser tab each', async () => {
+    const provider = new FakeProvider();
+    const app = server(provider);
+    const three = await app.inject({
+      method: 'POST',
+      url: '/v1/images/generations',
+      headers: auth,
+      payload: { prompt: 'three sheets', n: 3 },
+    });
+    expect(three.statusCode).toBe(200);
+    expect(three.json().data).toHaveLength(3);
+    expect(three.headers['x-tab2api-images-failed']).toBe('0');
+    expect(provider.imagePrompts).toEqual(['three sheets', 'three sheets', 'three sheets']);
+    const four = await app.inject({
+      method: 'POST',
+      url: '/v1/images/generations',
+      headers: auth,
+      payload: { prompt: 'too many', n: 4 },
+    });
+    expect(four.statusCode).toBe(400);
+    await app.close();
+  });
+
   it('uploads reference images with an image generation request', async () => {
     const provider = new FakeProvider();
     const app = server(provider);

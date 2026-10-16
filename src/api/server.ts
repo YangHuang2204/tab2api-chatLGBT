@@ -653,21 +653,32 @@ export function buildServer(dependencies: ServerDependencies) {
     observe(request, { inputText: body.prompt });
     const lifecycle = requestAbortController(request, reply, config.imageTimeoutMs);
     try {
-      const result = await queue.enqueue(
-        () =>
-          provider.generateImage({
-            prompt: body.prompt,
-            signal: lifecycle.controller.signal,
-            requestId: request.id,
-            ...(attachments.length > 0 && { attachments }),
-          }),
-        lifecycle.controller.signal,
+      const runs = await Promise.allSettled(
+        Array.from({ length: body.n }, () =>
+          queue.enqueue(
+            () =>
+              provider.generateImage({
+                prompt: body.prompt,
+                signal: lifecycle.controller.signal,
+                requestId: request.id,
+                ...(attachments.length > 0 && { attachments }),
+              }),
+            lifecycle.controller.signal,
+          ),
+        ),
       );
-      observe(request, { outputBytes: result.data.length });
-      return reply.header('x-tab2api-image-mode', 'ui-intrinsic-render').send({
-        created: Math.floor(Date.now() / 1000),
-        data: [{ b64_json: result.data.toString('base64') }],
-      });
+      const images = runs.flatMap((run) => (run.status === 'fulfilled' ? [run.value.data] : []));
+      // one failed tab must not throw away the sheets the others produced
+      const failed = runs.find((run) => run.status === 'rejected');
+      if (images.length === 0 && failed !== undefined) throw failed.reason;
+      observe(request, { outputBytes: images.reduce((sum, data) => sum + data.length, 0) });
+      return reply
+        .header('x-tab2api-image-mode', 'ui-intrinsic-render')
+        .header('x-tab2api-images-failed', String(body.n - images.length))
+        .send({
+          created: Math.floor(Date.now() / 1000),
+          data: images.map((data) => ({ b64_json: data.toString('base64') })),
+        });
     } finally {
       lifecycle.dispose();
     }

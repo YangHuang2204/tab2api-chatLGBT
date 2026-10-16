@@ -74,11 +74,14 @@ export type ChatCompletionRequest = z.infer<typeof chatCompletionRequestSchema>;
 export type ResponsesRequest = z.infer<typeof responsesRequestSchema>;
 export type Message = z.infer<typeof chatMessageSchema>;
 
+export const MAX_IMAGES_PER_REQUEST = 3;
+
 export const imageGenerationRequestSchema = z
   .object({
     model: z.string().min(1).default('chatgpt-web-image'),
     prompt: z.string().min(1).max(32_000),
-    n: z.literal(1).default(1),
+    /** Each image runs as its own browser tab through the queue, so n images cost n slots. */
+    n: z.number().int().min(1).max(MAX_IMAGES_PER_REQUEST).default(1),
     size: z.literal('auto').default('auto'),
     quality: z.literal('auto').default('auto'),
     response_format: z.literal('b64_json').default('b64_json'),
