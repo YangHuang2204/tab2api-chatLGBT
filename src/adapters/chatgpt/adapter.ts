@@ -317,11 +317,17 @@ export class ChatGptAdapter implements WebChatProvider {
           ).length,
       );
     const before = await uploaded();
+    // Any trace of the set: a chip, or a form <img> (blob preview or server copy). Image chips do not
+    // always carry the "Remove file" label, so chips alone read a received set as swallowed and the
+    // re-set below uploaded every file twice, spending the account's attachment quota.
+    const previews = () => page.evaluate(() => document.querySelectorAll('form img').length);
+    const previewsBefore = await previews();
+    const received = async () => (await chips()) > 0 || (await previews()) > previewsBefore;
 
     await fileInput.setInputFiles(files);
     const chipDeadline = Date.now() + 8_000;
-    while ((await chips()) === 0 && Date.now() < chipDeadline) await page.waitForTimeout(500);
-    if ((await chips()) === 0) {
+    while (!(await received()) && Date.now() < chipDeadline) await page.waitForTimeout(500);
+    if (!(await received())) {
       // still swallowed (hydration finished late): one more set is enough in practice
       await page.waitForTimeout(2_000);
       await fileInput.setInputFiles(files);

@@ -19,3 +19,7 @@
 For behavior changes, add tests covering success, cancellation, timeout, and relevant typed failures. Before completion run `npm run check`, `npm test`, `npm run build`, `npm run smoke`, and `npm audit`; inspect `git status` and staged/untracked files for secrets/runtime data. Documentation must describe actual behavior and limitations. Do not call work complete with failing checks or an undocumented security tradeoff.
 
 After each completed update, create a focused commit describing the change and push it to the configured remote. Never stage or push ignored runtime data, browser profiles, local API tokens, credentials, logs, or debug artifacts. If push authentication or branch protection blocks publication, keep the verified local commit and report the exact blocker.
+
+## Using the running bridge
+
+Agents that call tab2api (not develop it) read [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md) first.

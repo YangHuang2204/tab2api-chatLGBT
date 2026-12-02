@@ -20,11 +20,20 @@ export const UI_SELECTORS = {
     'button[aria-label*="Copy message"]',
     'button[aria-label*="Sao chép tin nhắn"]',
   ],
-  fileInput: ['input[type="file"]'],
+  /**
+   * The composer's own input, by id first. The page carries five `input[type="file"]` elements and
+   * only this one belongs to the composer, so taking the first match set the files on an input
+   * nothing was listening to: no attachment ever appeared and the upload wait timed out.
+   */
+  fileInput: ['#upload-files', 'form input[type="file"][multiple]', 'input[type="file"][multiple]'],
+  /**
+   * Counted against a baseline taken before the upload, because `[data-testid*="file"]` already
+   * matches two unrelated nodes on an empty composer.
+   */
   attachmentReady: [
-    '[data-testid*="file"]',
     'button[aria-label*="Remove file"]',
     'button[aria-label*="Xóa tệp"]',
+    'form img',
     '[class*="file-preview"]',
   ],
   /**
@@ -32,10 +41,22 @@ export const UI_SELECTORS = {
    * conversation also carries images the request uploaded.
    */
   generatedImage: [
+    // The alt text is the discriminator, not the turn wrapper. ChatGPT only marks the *user* turn
+    // with data-message-author-role; the reply is a section[data-turn-id^="request-"] with no role
+    // attribute at all, so every assistant-scoped selector matched nothing and a finished image sat
+    // on screen while the request timed out. An uploaded reference keeps its filename as its alt
+    // ("image-3(1).png"), so "Generated image" cannot collide with one.
+    'img[alt^="Generated image"]',
+    'img[alt^="Ảnh đã tạo"]',
+    // 09-28 UI: "Ảnh được tạo N", shown in a gallery outside the reply turn
+    'img[alt^="Ảnh được tạo"]',
+    '[class*="generated-image-preview"] img[alt]:not([alt=""])',
+    // 09-28 UI: "Ảnh được tạo N", shown in a gallery outside the reply turn
+    'img[alt^="Ảnh được tạo"]',
+    '[class*="generated-image-preview"] img[alt]:not([alt=""])',
+    'div[id^="image-"] img[alt]:not([alt=""])',
+    'section[data-turn-id^="request-"] [class*="imagegen-image"] img[alt]:not([alt=""])',
     '[data-message-author-role="assistant"] img[alt^="Generated image"]',
-    '[data-message-author-role="assistant"] img[alt^="Ảnh đã tạo"]',
-    '[data-message-author-role="assistant"] [class*="imagegen-image"] img[alt]:not([alt=""])',
-    '[data-message-author-role="assistant"] img:not([alt="ChatGPT"])',
   ],
   /**
    * Author-agnostic last resort. It matches the user's own turn as well, so it is only
@@ -44,6 +65,7 @@ export const UI_SELECTORS = {
   generatedImageFallback: ['article[data-testid^="conversation-turn-"] img[src]'],
   assistantMessage: [
     '[data-message-author-role="assistant"]',
+    'section[data-turn-id^="request-"]',
     'article[data-testid^="conversation-turn-"] [data-message-author-role="assistant"]',
     'main article .markdown',
   ],
@@ -129,6 +151,10 @@ export const DOM_MARKERS = {
   generatedImage: [
     'main img[alt^="Generated image"]',
     'main img[alt^="Ảnh đã tạo"]',
+    'main img[alt^="Ảnh được tạo"]',
+    'main [class*="generated-image-preview"] img',
+    'main img[alt^="Ảnh được tạo"]',
+    'main [class*="generated-image-preview"] img',
     'main [class*="imagegen-image"] img[alt]:not([alt=""])',
   ],
 } as const;

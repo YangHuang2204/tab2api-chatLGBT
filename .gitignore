@@ -6,6 +6,7 @@ coverage/
 .tab2api/
 runtime/
 browser-profile/
+.chrome-profile/
 playwright-report/
 test-results/
 debug-artifacts/

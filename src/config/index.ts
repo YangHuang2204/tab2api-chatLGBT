@@ -31,7 +31,7 @@ const environmentSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.string().optional(),
   ),
-  TAB2API_CONCURRENCY: integer(1, 4).default(1),
+  TAB2API_CONCURRENCY: integer(1, 5).default(1),
   TAB2API_QUEUE_CAPACITY: integer(1, 100).default(16),
   TAB2API_REQUEST_TIMEOUT_MS: integer(1_000, 600_000).default(120_000),
   TAB2API_IMAGE_TIMEOUT_MS: integer(30_000, 900_000).default(300_000),
